@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+
+# Laufzeit-Ausgaben des Atlas landen in ~/.claude/skill-atlas/, nicht im Repo.
+# Diese Regeln greifen nur, falls jemand mit --out ins Repo schreibt.
+atlas.html
+atlas.json
+atlas.enrich.json
+atlas.enrich-input.json

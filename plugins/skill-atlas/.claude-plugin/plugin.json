@@ -1,0 +1,9 @@
+{
+  "name": "skill-atlas",
+  "version": "1.1.0",
+  "description": "Durchsuchbare Übersicht aller installierten Skills: nach Kategorie gruppiert, mit Sub-Skills, logischen Ketten und einer Diagnose, ob jeder Skill wirklich einsatzbereit ist.",
+  "author": { "name": "Smarketer Group" },
+  "keywords": ["skills", "plugins", "overview", "diagnostics", "dashboard"],
+  "license": "MIT",
+  "hooks": "./hooks/hooks.json"
+}

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/atlas.mjs\"",
+            "timeout": 25,
+            "statusMessage": "Skill-Atlas aktualisieren"
+          }
+        ]
+      }
+    ]
+  }
+}
