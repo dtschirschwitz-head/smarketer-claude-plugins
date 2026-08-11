@@ -273,6 +273,7 @@
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected="true" data-view="skills">Skills</button>
     <button role="tab" aria-selected="false" data-view="chains">Ketten</button>
+    <button role="tab" aria-selected="false" data-view="fresh">Aktualität</button>
   </div>
   <div class="grow"></div>
   <label class="search">
@@ -291,6 +292,7 @@
     <div id="notices"></div>
     <div id="view-skills"></div>
     <div id="view-chains" class="hidden"></div>
+    <div id="view-fresh" class="hidden"></div>
   </main>
   <aside id="aside" class="closed"><div id="detail"></div></aside>
 </div>
@@ -876,6 +878,122 @@
     return d;
   }
 
+  /* -------------------------------------------------------------- Aktualität */
+  const STATES = {
+    aktuell: { glyph: "●", cls: "ok", label: "aktuell" },
+    update: { glyph: "▲", cls: "warn", label: "Update verfügbar" },
+    "neuer-als-quelle": { glyph: "▲", cls: "warn", label: "neuer als die Quelle" },
+    unbekannt: { glyph: "○", cls: "", label: "keine Versionsangabe" },
+  };
+
+  function renderFresh() {
+    const root = $("#view-fresh");
+    root.textContent = "";
+    const f = A.freshness;
+    if (!f) {
+      root.append(el("div", { className: "empty", textContent: "Keine Aktualitätsdaten — mit einer neueren Fassung des Atlas neu scannen." }));
+      return;
+    }
+
+    root.append(el("p", { className: "why", style: "max-width:78ch;margin-bottom:16px",
+      textContent: "Ein Skill hat kein Update-Konzept — ein Plugin schon. Verglichen wird die installierte Version mit der, die der Marketplace deklariert. Für persönliche und Projekt-Skills gibt es keine Quelle zum Vergleichen; dort ist das Änderungsdatum die einzige ehrliche Auskunft." }));
+
+    // --- Plugins
+    const box = el("div", { className: "chain" });
+    box.append(el("div", { className: "chead" }, [el("h3", { textContent: "Plugins" })]));
+    if (!f.plugins.length) box.append(el("p", { className: "why", textContent: "Keine Plugins installiert." }));
+    for (const p of f.plugins) {
+      const st = STATES[p.state] ?? STATES.unbekannt;
+      const row = el("div", { className: "find " + (p.state === "aktuell" ? "info" : "warn"), style: "margin-bottom:12px" });
+      const head = el("div", { className: "fmsg" }, [
+        el("span", { className: "pipstat " + st.cls, textContent: st.glyph + " " }),
+        el("strong", { textContent: p.id }),
+        el("span", { className: "chip", style: "margin-left:7px", textContent: st.label }),
+      ]);
+      if (!p.enabledInSettings) head.append(el("span", { className: "chip warnchip", style: "margin-left:5px", textContent: "deaktiviert" }));
+      row.append(head);
+
+      const bits = [];
+      bits.push(`installiert ${p.installed || "?"}`);
+      if (p.declared && p.declared !== p.installed) bits.push(`Marketplace ${p.declared}`);
+      bits.push(`Marketplace “${p.marketplace}”`);
+      if (p.usageCount === 0) bits.push("noch nie benutzt");
+      else if (p.lastUsedDays != null) bits.push(`zuletzt benutzt vor ${p.lastUsedDays} Tag${p.lastUsedDays === 1 ? "" : "en"}`);
+      if (p.staleVersions.length) bits.push(`alte Versionen im Cache: ${p.staleVersions.join(", ")}`);
+      row.append(el("div", { className: "srel", style: "color:var(--ink-muted);font-size:11.5px", textContent: bits.join(" · ") }));
+      box.append(row);
+    }
+    root.append(box);
+
+    // --- Marketplaces
+    const mbox = el("div", { className: "chain" });
+    mbox.append(el("div", { className: "chead" }, [el("h3", { textContent: "Marketplaces" })]));
+    for (const m of f.marketplaces) {
+      const row = el("div", { className: "find info", style: "margin-bottom:10px" });
+      row.append(el("div", { className: "fmsg" }, [
+        el("strong", { textContent: m.name }),
+        el("span", { className: "chip", style: "margin-left:7px", textContent: m.kind }),
+        m.git?.behind === true ? el("span", { className: "chip warnchip", style: "margin-left:5px", textContent: "hinter origin" }) : null,
+        m.git?.behind === false ? el("span", { className: "chip", style: "margin-left:5px", textContent: "auf origin-Stand" }) : null,
+      ]));
+      const bits = [m.origin];
+      if (m.git?.lastCommitAt) bits.push(`letzter Commit ${m.git.lastCommitAt.slice(0, 10)}`);
+      if (m.git?.lastFetchDays != null) bits.push(`zuletzt geholt vor ${m.git.lastFetchDays} Tag${m.git.lastFetchDays === 1 ? "" : "en"}`);
+      if (m.note) bits.push(m.note);
+      row.append(el("div", { className: "srel", style: "color:var(--ink-muted);font-size:11.5px", textContent: bits.join(" · ") }));
+      mbox.append(row);
+    }
+    if (!f.online) {
+      mbox.append(el("p", { className: "why", style: "margin-top:4px",
+        textContent: "Ob ein Klon hinter seinem Remote liegt, lässt sich nur mit Netz feststellen — dafür den Scan mit --online starten. Der SessionStart-Hook bleibt bewusst offline." }));
+    }
+    root.append(mbox);
+
+    // --- Befunde
+    if (f.issues.length) {
+      const ibox = el("div", { className: "chain" });
+      ibox.append(el("div", { className: "chead" }, [el("h3", { textContent: `Befunde (${f.issues.length})` })]));
+      for (const i of f.issues) {
+        const row = el("div", { className: "find " + (i.level === "warn" ? "warn" : "info") });
+        row.append(el("div", { className: "fmsg" }, [
+          el("span", { className: "flvl", textContent: i.level === "warn" ? "Hinweis" : "Info" }),
+          el("span", { textContent: i.message }),
+        ]));
+        if (i.fix) {
+          const isCommand = /^(claude|pip|npm|node|git|cd)\b/.test(i.fix);
+          row.append(isCommand
+            ? el("div", { className: "fix" }, [el("code", { textContent: i.fix })])
+            : el("div", { className: "srel", style: "color:var(--ink-muted)", textContent: "→ " + i.fix }));
+        }
+        ibox.append(row);
+      }
+      root.append(ibox);
+    }
+
+    // --- lokale Skills nach Alter
+    if (f.localSkills.length) {
+      const lbox = el("div", { className: "chain" });
+      lbox.append(el("div", { className: "chead" }, [el("h3", { textContent: "Eigene Skills nach Alter" })]));
+      lbox.append(el("p", { className: "why",
+        textContent: "Persönliche und Projekt-Skills haben keine Quelle, gegen die sich „aktuell“ prüfen ließe. Was bleibt, ist das Datum der letzten Änderung — nützlich, um Skills zu finden, die niemand mehr pflegt." }));
+      const ul = el("ul", { className: "subs" });
+      for (const s of f.localSkills.slice(0, 25)) {
+        const li = el("li");
+        li.append(el("span", { className: "pip", style: "background:var(--ink-muted)" }));
+        const txt = el("div");
+        txt.append(el("div", {}, [
+          el("span", { className: "sname", textContent: s.name }),
+          el("span", { className: "chip", style: "margin-left:6px", textContent: s.scope }),
+        ]));
+        txt.append(el("div", { className: "srel", textContent: s.modifiedDays === 0 ? "heute geändert" : `zuletzt geändert vor ${s.modifiedDays} Tag${s.modifiedDays === 1 ? "" : "en"}` }));
+        li.append(txt);
+        ul.append(li);
+      }
+      lbox.append(ul);
+      root.append(lbox);
+    }
+  }
+
   /* ----------------------------------------------------------------- notices */
   function renderNotices() {
     const box = $("#notices");
@@ -891,6 +1009,9 @@
     }
 
     const notes = [...(A.warnings || [])];
+    if (A.cwd) notes.push(`Gescannt aus ${A.cwd} — Projekt-Skills sind nur sichtbar, wenn der Scan aus dem betreffenden Projekt läuft.`);
+    const upd = A.freshness?.issues?.filter((i) => i.level === "warn").length ?? 0;
+    if (upd) notes.push(`${upd} Hinweis${upd === 1 ? "" : "e"} zur Aktualität — siehe Tab „Aktualität".`);
     if (!A.enrichedAt) notes.push("Noch keine KI-Anreicherung vorhanden — /skill-atlas in Claude Code ausführen, um Kategorien und Ketten über Skill-Grenzen hinweg zu ergänzen.");
     const stale = A.skills.filter((s) => s.enrichmentStale).map((s) => s.name);
     if (stale.length) notes.push(`Geändert seit der letzten Anreicherung: ${stale.join(", ")} — Heuristik-Werte werden gezeigt.`);
@@ -901,10 +1022,13 @@
   function render() {
     $("#view-skills").classList.toggle("hidden", state.view !== "skills");
     $("#view-chains").classList.toggle("hidden", state.view !== "chains");
+    $("#view-fresh").classList.toggle("hidden", state.view !== "fresh");
     for (const b of document.querySelectorAll('.tabs button')) b.setAttribute("aria-selected", String(b.dataset.view === state.view));
     renderNav();
     renderNotices();
-    if (state.view === "skills") renderSkills(); else renderChains();
+    if (state.view === "skills") renderSkills();
+    else if (state.view === "chains") renderChains();
+    else renderFresh();
     renderDetail();
     $("#aside").classList.toggle("closed", !state.selected);
   }
@@ -919,8 +1043,10 @@
     nRefs ? `${nRefs} Referenzen` : null,
     `${A.chains.length} Ketten`,
     h.error ? `${h.error} mit Problemen` : "alle einsatzbereit",
+    A.freshness?.summary?.updates ? `${A.freshness.summary.updates} Update${A.freshness.summary.updates === 1 ? "" : "s"}` : null,
     `Stand ${new Date(A.generatedAt).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })}`,
   ].filter(Boolean).join(" · ");
+  if (A.cwd) $("#meta").title = "Gescannt aus: " + A.cwd;
 
   $("#q").addEventListener("input", (e) => { state.q = e.target.value.trim(); render(); });
   for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => { state.view = b.dataset.view; render(); });

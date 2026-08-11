@@ -179,21 +179,46 @@ export function collectRequirements(skill) {
  * every dependency as missing. Reading PATH directly also yields the resolved path,
  * which the executability check below needs.
  */
+const dirListings = new Map();
+
+/** Case-insensitive name → real name, one readdir per PATH entry. */
+function namesIn(dir) {
+  if (!dirListings.has(dir)) {
+    const names = new Map();
+    try { for (const entry of fs.readdirSync(dir)) names.set(entry.toLowerCase(), entry); } catch { /* unreadable */ }
+    dirListings.set(dir, names);
+  }
+  return dirListings.get(dir);
+}
+
 function whichSync(bin) {
   const isWin = process.platform === 'win32';
-  if (bin.includes('/') || bin.includes('\\')) return exists(bin) ? path.resolve(bin) : null;
+  if (bin.includes('/') || bin.includes('\\')) {
+    return exists(bin) ? { path: path.resolve(bin), unstattable: false } : null;
+  }
 
   const dirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
   const exts = isWin
     ? (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
     : [''];
 
-  for (const dir of dirs) {
+  for (const raw of dirs) {
+    const dir = raw.replace(/^"|"$/g, '');
+    const listing = namesIn(dir);
     for (const ext of exts) {
-      const candidate = path.join(dir.replace(/^"|"$/g, ''), bin + ext);
+      const name = bin + ext;
+      if (!listing.has(name.toLowerCase())) continue;
+      const candidate = path.join(dir, listing.get(name.toLowerCase()));
       try {
-        if (fs.statSync(candidate).isFile()) return candidate;
-      } catch { /* next candidate */ }
+        if (fs.statSync(candidate).isFile()) return { path: candidate, unstattable: false };
+      } catch {
+        // Windows App Execution Aliases are reparse points whose target cannot be
+        // resolved outside the app container, so statSync throws on them. The
+        // directory entry exists all the same — reporting "not in PATH" here would be
+        // the exact opposite of the truth, and would send someone off to fix their
+        // PATH when the real problem is the alias.
+        return { path: candidate, unstattable: true };
+      }
     }
   }
   return null;
@@ -208,12 +233,14 @@ function whichSync(bin) {
  * for an interpreter; it has to be executed.
  */
 function probeExecutable(exe, args = ['--version']) {
-  const resolved = whichSync(exe);
-  if (!resolved) return { state: 'missing', path: null, version: '' };
+  const found = whichSync(exe);
+  if (!found) return { state: 'missing', path: null, version: '' };
+  const resolved = found.path;
 
   let size = null;
-  try { size = fs.statSync(resolved).size; } catch { /* keep null */ }
-  const storeStub = size === 0 && /WindowsApps/i.test(resolved);
+  try { size = fs.statSync(resolved).size; } catch { /* an alias; see whichSync */ }
+  // Either shape of the Windows alias: a zero-byte stub, or an unstattable reparse point.
+  const storeStub = (size === 0 || found.unstattable) && /WindowsApps/i.test(resolved);
 
   try {
     const out = execFileSync(resolved, args, {
@@ -267,12 +294,14 @@ export function resolveEnvironment(allRequirements) {
   }
   for (const bin of binaries) {
     if (env.binaries[bin] !== undefined) continue;
-    const resolved = whichSync(bin);
+    const found = whichSync(bin);
     let stub = false;
-    if (resolved) {
-      try { stub = fs.statSync(resolved).size === 0 && /WindowsApps/i.test(resolved); } catch { /* ignore */ }
+    if (found) {
+      let size = null;
+      try { size = fs.statSync(found.path).size; } catch { /* an alias */ }
+      stub = (size === 0 || found.unstattable) && /WindowsApps/i.test(found.path);
     }
-    env.binaries[bin] = Boolean(resolved) && !stub;
+    env.binaries[bin] = Boolean(found) && !stub;
     if (stub) env.notes.push(`${bin} ist nur ein Microsoft-Store-Platzhalter.`);
   }
 

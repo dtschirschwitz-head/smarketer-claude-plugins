@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 
 import { splitFrontmatter } from './yaml.mjs';
 import {
@@ -33,6 +33,9 @@ const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { retu
 const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
 const listDir = (p) => { try { return fs.readdirSync(p, { withFileTypes: true }); } catch { return []; } };
 const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
+const mtimeMs = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return null; } };
+const modifiedIso = (p) => { const m = mtimeMs(p); return m == null ? null : new Date(m).toISOString(); };
+const ageInDays = (p) => { const m = mtimeMs(p); return m == null ? null : Math.floor((Date.now() - m) / 86400000); };
 
 /* ---------------------------------------------------------------- sub-skills */
 
@@ -237,6 +240,8 @@ function readSkill(skillDir, origin) {
     subSkills,
     phaseGroups,
     extras,
+    modifiedAt: modifiedIso(skillFile),
+    modifiedDays: ageInDays(skillFile),
     hash: sha1(raw + subSkills.map((s) => s.name).join(',')),
   };
 }
@@ -273,16 +278,22 @@ function harvestSkillsRoot(root, makeOrigin, depth = 0) {
  * removed ones may still linger). Hence the shell fallback.
  */
 function pluginsFromCli() {
+  // The shell attempt passes one command string rather than argv — Node 22 warns
+  // (DEP0190) when args are combined with shell:true, since it concatenates instead
+  // of escaping them.
   const attempts = process.platform === 'win32'
     ? [{ shell: true }, { shell: false }]
     : [{ shell: false }, { shell: true }];
 
   for (const { shell } of attempts) {
     try {
-      const out = execFileSync('claude', ['plugin', 'list', '--json'], {
-        encoding: 'utf8', timeout: 25_000, stdio: ['ignore', 'pipe', 'ignore'],
-        shell, windowsHide: true,
-      });
+      const out = shell
+        ? execSync('claude plugin list --json', {
+          encoding: 'utf8', timeout: 25_000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+        })
+        : execFileSync('claude', ['plugin', 'list', '--json'], {
+          encoding: 'utf8', timeout: 25_000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+        });
       // With shell:true a wrapper may prepend noise; take the JSON array itself.
       const start = out.indexOf('[');
       const end = out.lastIndexOf(']');
@@ -489,7 +500,7 @@ export function scan({ cwd = process.cwd(), home = os.homedir() } = {}) {
   }
 
   skills.sort((a, b) => a.name.localeCompare(b.name));
-  return { skills, plugins: pluginInfos, roots, warnings: [...warnings] };
+  return { skills, plugins: pluginInfos, roots, claudeHomes, warnings: [...warnings] };
 }
 
 /** Bounded walk for `<subdir>/.claude/skills` — deep enough for a monorepo, cheap enough for a hook. */

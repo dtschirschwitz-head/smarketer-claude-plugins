@@ -14,7 +14,7 @@ Voraussetzung ist Node 18 oder neuer. Sonst nichts — keine npm- oder pip-Paket
 **Variante A — über Git als Marketplace** (für Teams, weil aktualisierbar):
 
 ```bash
-claude plugin marketplace add <user>/<repo>
+claude plugin marketplace add dtschirschwitz-head/smarketer-claude-plugins
 claude plugin install skill-atlas@skill-atlas
 ```
 
@@ -71,6 +71,44 @@ Ausgabe landet in `~/.claude/skill-atlas/`:
 | `atlas.json` | Alle Rohdaten, für eigene Auswertungen |
 | `atlas.enrich.json` | Von Claude erschlossene Kategorien und Ketten (Cache) |
 | `atlas.enrich-input.json` | Was beim nächsten Lauf noch angereichert werden müsste |
+
+## Sind meine Skills aktuell?
+
+Der Tab **Aktualität** beantwortet das, soweit es beantwortbar ist. Ein Skill hat kein
+Update-Konzept — ein Plugin schon, und zwar an zwei Stellen: die installierte Version im
+Cache und die im Marketplace deklarierte. Verglichen werden beide.
+
+| Befund | Bedeutung |
+|---|---|
+| Update verfügbar | Installiert ist älter als im Marketplace deklariert |
+| neuer als die Quelle | Der Marketplace-Klon ist älter als das Installierte — Klon nachziehen |
+| Quelle ist weiter | Dateien haben sich geändert, ohne dass die Versionsnummer stieg |
+| lokal bearbeitet | Im Plugin-Cache wurde editiert; das nächste Update verwirft das |
+| alte Versionen im Cache | `claude plugin prune` räumt auf |
+| noch nie benutzt | Aus `pluginUsage` — installiert, aber nie aufgerufen |
+| Versions-Konflikt | `marketplace.json` und `plugin.json` nennen verschiedene Versionen |
+
+Beim Drift zwischen Quelle und Cache entscheidet der Zeitstempel über die Richtung, und
+die beiden Richtungen bedeuten Gegenteiliges: eine neuere Quelle ist ein Update, das noch
+nicht installiert ist, eine neuere Kopie im Cache ist Arbeit, die ein Update wegwirft. Eine
+einzelne lokal bearbeitete Datei wird deshalb auch dann gemeldet, wenn zwanzig andere aus
+der Quelle neuer sind.
+
+Persönliche und Projekt-Skills haben keine Quelle zum Vergleichen. Für sie steht das Datum
+der letzten Änderung — nützlich, um Skills zu finden, die niemand mehr pflegt.
+
+Ob ein Marketplace-Klon hinter seinem Remote liegt, braucht Netz und läuft daher nur auf
+Anforderung:
+
+```bash
+node <skill>/scripts/atlas.mjs --online --report
+```
+
+Der SessionStart-Hook bleibt bewusst offline, damit er den Sitzungsstart nicht verzögert.
+
+Ein Hinweis zum Umfang: welche Projekt-Skills auftauchen, hängt davon ab, aus welchem
+Verzeichnis der Scan läuft. Für die Übersicht eines bestimmten Projekts also von dort
+starten — das Dashboard nennt den gescannten Pfad oben in der Kopfzeile.
 
 ## Was gescannt wird
 

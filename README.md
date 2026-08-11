@@ -3,7 +3,7 @@
 Ein Marketplace: einmal hinzufügen, danach stehen alle Plugins daraus zur Verfügung.
 
 ```bash
-claude plugin marketplace add <user>/smarketer-claude-plugins
+claude plugin marketplace add dtschirschwitz-head/smarketer-claude-plugins
 claude plugin install skill-atlas@smarketer
 ```
 

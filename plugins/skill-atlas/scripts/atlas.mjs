@@ -21,15 +21,17 @@ import { spawn } from 'node:child_process';
 import { scan } from './lib/scan.mjs';
 import { categorise, deriveChains, applyEnrichment } from './lib/chains.mjs';
 import { runDoctor } from './lib/doctor.mjs';
+import { checkFreshness } from './lib/freshness.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 function parseArgs(argv) {
-  const opts = { open: false, report: false, out: null, cwd: process.cwd() };
+  const opts = { open: false, report: false, online: false, out: null, cwd: process.cwd() };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--open') opts.open = true;
     else if (a === '--report') opts.report = true;
+    else if (a === '--online') opts.online = true;
     else if (a === '--out') opts.out = argv[++i];
     else if (a === '--cwd') opts.cwd = argv[++i];
     else if (a === '--help' || a === '-h') opts.help = true;
@@ -61,7 +63,7 @@ function openInBrowser(file) {
   }
 }
 
-function build({ cwd }) {
+function build({ cwd, online }) {
   const result = scan({ cwd });
 
   for (const skill of result.skills) {
@@ -83,6 +85,7 @@ function build({ cwd }) {
     enrichedAt: null,
   };
   runDoctor(atlas);
+  atlas.freshness = checkFreshness(atlas, { claudeHomes: result.claudeHomes ?? [], online });
   return atlas;
 }
 
@@ -143,6 +146,27 @@ function report(atlas, files) {
       if (f.fix) lines.push(`      → ${f.fix}`);
     }
   }
+  const f = atlas.freshness;
+  if (f) {
+    const parts = [];
+    if (f.summary.current) parts.push(`${f.summary.current} aktuell`);
+    if (f.summary.updates) parts.push(`${f.summary.updates} mit Update`);
+    if (f.summary.unknown) parts.push(`${f.summary.unknown} ohne Versionsangabe`);
+    lines.push(`  Aktualität der Plugins: ${parts.join(', ') || 'keine Plugins installiert'}`);
+
+    for (const m of f.marketplaces) {
+      const age = m.git?.lastFetchDays;
+      const bits = [m.kind];
+      if (m.git?.lastCommitAt) bits.push(`letzter Commit ${m.git.lastCommitAt.slice(0, 10)}`);
+      if (age != null) bits.push(`zuletzt geholt vor ${age} Tag${age === 1 ? '' : 'en'}`);
+      if (m.git?.behind === true) bits.push('HINTER origin');
+      if (m.git?.behind === false) bits.push('auf origin-Stand');
+      lines.push(`    ${m.name}: ${bits.join(' · ')}`);
+    }
+    for (const i of f.issues) lines.push(`    ${i.level === 'warn' ? '!' : '·'} ${i.message}${i.fix ? `\n      → ${i.fix}` : ''}`);
+    if (!f.online) lines.push('    (ob die Klone hinter ihrem Remote liegen, sagt nur --online)');
+  }
+
   for (const w of atlas.warnings) lines.push(`  ! ${w}`);
   lines.push(`  → ${files.html}`);
   return lines.join('\n');
@@ -158,6 +182,7 @@ if (opts.help) {
 
   --open    Dashboard im Standardbrowser öffnen
   --report  Kurzzusammenfassung auf stdout
+  --online  Marketplace-Klone zusätzlich gegen ihr Remote prüfen (braucht Netz)
   --out     Zielverzeichnis (Standard: ~/.claude/skill-atlas)
 `);
   process.exit(0);
@@ -173,7 +198,7 @@ const files = {
   enrichInput: path.join(outDir, 'atlas.enrich-input.json'),
 };
 
-const atlas = build({ cwd: opts.cwd });
+const atlas = build({ cwd: opts.cwd, online: opts.online });
 const cached = readJson(files.enrich);
 applyEnrichment(atlas, cached);
 

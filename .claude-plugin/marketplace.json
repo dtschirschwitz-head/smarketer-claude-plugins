@@ -4,16 +4,24 @@
   "metadata": {
     "description": "Claude-Code-Plugins der Smarketer Group."
   },
-  "owner": { "name": "Smarketer Group" },
+  "owner": {
+    "name": "Smarketer Group"
+  },
   "plugins": [
     {
       "name": "skill-atlas",
       "description": "Durchsuchbare Übersicht aller installierten Skills: nach Kategorie gruppiert, mit Sub-Skills, logischen Ketten und einer Diagnose, ob jeder Skill wirklich einsatzbereit ist.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "source": "./plugins/skill-atlas",
       "category": "productivity",
       "license": "MIT",
-      "tags": ["skills", "plugins", "overview", "diagnostics", "dashboard"]
+      "tags": [
+        "skills",
+        "plugins",
+        "overview",
+        "diagnostics",
+        "dashboard"
+      ]
     }
   ]
 }
